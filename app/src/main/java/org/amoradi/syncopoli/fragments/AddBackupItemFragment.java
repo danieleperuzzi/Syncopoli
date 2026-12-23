@@ -17,15 +17,20 @@ import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.view.MenuHost;
+import androidx.core.view.MenuProvider;
 import androidx.documentfile.provider.DocumentFile;
 import androidx.fragment.app.Fragment;
+import androidx.lifecycle.Lifecycle;
 
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
-import org.amoradi.syncopoli.models.BackupItem;
-import org.amoradi.syncopoli.interfaces.IBackupHandler;
 import org.amoradi.syncopoli.R;
+import org.amoradi.syncopoli.interfaces.IBackupHandler;
+import org.amoradi.syncopoli.models.BackupItem;
 
 public class AddBackupItemFragment extends Fragment {
     IBackupHandler mHandler;
@@ -82,32 +87,29 @@ public class AddBackupItemFragment extends Fragment {
             );
 
     @Override
-    public void onAttach(Activity acc) {
-        super.onAttach(acc);
-        mHandler = (IBackupHandler) acc;
+    public void onAttach(@NonNull Context context) {
+        super.onAttach(context);
+        if (context instanceof IBackupHandler) {
+            mHandler = (IBackupHandler) context;
+        }
     }
 
     public void setBackupContent(BackupItem b) {
         mBackup = b;
     }
 
+    @Nullable
     @Override
-    public void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        setHasOptionsMenu(true);
-    }
-
-    @Override
-    public View onCreateView(LayoutInflater inflater, ViewGroup container,
-                             Bundle savedInstanceState) {
+    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
+                             @Nullable Bundle savedInstanceState) {
         View v = inflater.inflate(R.layout.fragment_addbackupitem, container, false);
 
-        Spinner v_dir = (Spinner) v.findViewById(R.id.addbackupitem_direction);
-        TextInputEditText v_name = (TextInputEditText) v.findViewById(R.id.addbackupitem_name);
-        TextInputLayout v_src_layout = (TextInputLayout) v.findViewById(R.id.addbackupitem_source_layout);
-        TextInputEditText v_src = (TextInputEditText) v.findViewById(R.id.addbackupitem_source);
-        TextInputEditText v_dst = (TextInputEditText) v.findViewById(R.id.addbackupitem_destination);
-        TextInputEditText v_opts = (TextInputEditText) v.findViewById(R.id.addbackupitem_rsync_options);
+        Spinner v_dir = v.findViewById(R.id.addbackupitem_direction);
+        TextInputEditText v_name = v.findViewById(R.id.addbackupitem_name);
+        TextInputLayout v_src_layout = v.findViewById(R.id.addbackupitem_source_layout);
+        TextInputEditText v_src = v.findViewById(R.id.addbackupitem_source);
+        TextInputEditText v_dst = v.findViewById(R.id.addbackupitem_destination);
+        TextInputEditText v_opts = v.findViewById(R.id.addbackupitem_rsync_options);
 
         v_src_layout.setEndIconOnClickListener(view -> openFolderPicker());
 
@@ -127,6 +129,77 @@ public class AddBackupItemFragment extends Fragment {
         return v;
     }
 
+    @Override
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+
+        MenuHost menuHost = requireActivity();
+        menuHost.addMenuProvider(new MenuProvider() {
+            @Override
+            public void onPrepareMenu(@NonNull Menu menu) {
+                MenuItem done = menu.findItem(R.id.action_done);
+                MenuItem refresh = menu.findItem(R.id.action_refresh);
+                MenuItem run = menu.findItem(R.id.action_run);
+
+                if (done != null) done.setVisible(true);
+                if (refresh != null) refresh.setVisible(false);
+                if (run != null) run.setVisible(false);
+            }
+
+            @Override
+            public void onCreateMenu(@NonNull Menu menu, @NonNull MenuInflater menuInflater) {
+                // Base menu is inflated by BackupActivity; adjust item visibility in onPrepareMenu.
+                // Inflate here only if this fragment owns a dedicated menu resource.
+            }
+
+            @Override
+            public boolean onMenuItemSelected(@NonNull MenuItem menuItem) {
+                if (menuItem.getItemId() != R.id.action_done) {
+                    return false;
+                }
+                saveBackupItem();
+                return true;
+            }
+        }, getViewLifecycleOwner(), Lifecycle.State.RESUMED);
+    }
+
+    private void saveBackupItem() {
+        View v = getView();
+        if (v == null || mHandler == null) {
+            return;
+        }
+
+        BackupItem i = new BackupItem();
+
+        EditText t = v.findViewById(R.id.addbackupitem_source);
+        Object tag = t.getTag();
+        i.source = tag != null ? tag.toString() : t.getText().toString();
+
+        t = v.findViewById(R.id.addbackupitem_destination);
+        i.destination = t.getText().toString();
+
+        t = v.findViewById(R.id.addbackupitem_name);
+        i.name = t.getText().toString();
+
+        t = v.findViewById(R.id.addbackupitem_rsync_options);
+        i.rsync_options = t.getText().toString();
+
+        Spinner s = v.findViewById(R.id.addbackupitem_direction);
+        String dir = s.getSelectedItem().toString();
+
+        if (dir.equals("Remote to local")) {
+            i.direction = BackupItem.Direction.INCOMING;
+        } else {
+            i.direction = BackupItem.Direction.OUTGOING;
+        }
+
+        if (mBackup == null) {
+            mHandler.addBackup(i);
+        } else {
+            mHandler.updateBackup(i);
+        }
+    }
+
     private void openFolderPicker() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         intent.addFlags(
@@ -138,57 +211,10 @@ public class AddBackupItemFragment extends Fragment {
         try {
             sourcePathLauncher.launch(Intent.createChooser(intent, "Select Folder"));
         } catch (android.content.ActivityNotFoundException ex) {
-            Toast.makeText(getActivity(), "No folder picker found", Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    @Override
-    public void onCreateOptionsMenu(Menu menu, MenuInflater inflater) {
-        super.onCreateOptionsMenu(menu, inflater);
-        menu.findItem(R.id.action_done).setVisible(true);
-        menu.findItem(R.id.action_refresh).setVisible(false);
-        menu.findItem(R.id.action_run).setVisible(false);
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(MenuItem item) {
-        int id = item.getItemId();
-
-        if (id == R.id.action_done) {
-            BackupItem i = new BackupItem();
-
-            View v = getView();
-
-            EditText t = (EditText) v.findViewById(R.id.addbackupitem_source);
-            i.source = t.getText().toString();
-
-            t = (EditText) v.findViewById(R.id.addbackupitem_destination);
-            i.destination = t.getText().toString();
-
-            t = (EditText) v.findViewById(R.id.addbackupitem_name);
-            i.name = t.getText().toString();
-
-            t = (EditText) v.findViewById(R.id.addbackupitem_rsync_options);
-            i.rsync_options = t.getText().toString();
-
-            Spinner s = (Spinner) v.findViewById(R.id.addbackupitem_direction);
-            String dir = s.getSelectedItem().toString();
-
-            if (dir.equals("Remote to local")) {
-                i.direction = BackupItem.Direction.INCOMING;
-            } else {
-                i.direction = BackupItem.Direction.OUTGOING;
+            Context ctx = getContext();
+            if (ctx != null) {
+                Toast.makeText(ctx, "No folder picker found", Toast.LENGTH_SHORT).show();
             }
-
-            if (mBackup == null) {
-                mHandler.addBackup(i);
-            } else {
-                mHandler.updateBackup(i);
-            }
-        } else {
-            return super.onOptionsItemSelected(item);
         }
-
-        return true;
     }
 }

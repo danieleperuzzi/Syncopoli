@@ -7,11 +7,17 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.Menu;
 import android.view.MenuInflater;
+import android.view.MenuItem;
+import android.view.View;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.view.MenuHost;
+import androidx.core.view.MenuProvider;
+import androidx.lifecycle.Lifecycle;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
 
@@ -39,8 +45,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Shared
                         if (result.getResultCode() == Activity.RESULT_OK && data != null) {
                             Uri uri = data.getData();
                             if (uri != null && getActivity() != null) {
-                                try {
-                                    InputStream inputStream = getActivity().getContentResolver().openInputStream(uri);
+                                try (InputStream inputStream = getActivity().getContentResolver().openInputStream(uri)) {
                                     if (inputStream != null) {
                                         CryptoUtils.saveEncryptedPrivateKey(getActivity(), inputStream);
                                         SharedPreferences sp = getPreferenceScreen().getSharedPreferences();
@@ -59,7 +64,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Shared
 
     @Override
     public void onSharedPreferenceChanged(SharedPreferences sharedPreferences, String key) {
-        if (key.equals(KEY_WIFI_ONLY) || key.equals(KEY_RSYNC_PASSWORD)) {
+        if (key == null || key.equals(KEY_WIFI_ONLY) || key.equals(KEY_RSYNC_PASSWORD)) {
             return;
         }
         Preference pref = findPreference(key);
@@ -81,7 +86,6 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Shared
     @Override
     public void onCreatePreferences(@Nullable Bundle savedInstanceState, String rootKey) {
         addPreferencesFromResource(R.xml.settings);
-        setHasOptionsMenu(true);
 
         Preference privateKeyPref = findPreference(KEY_PRIVATE_KEY);
         if (privateKeyPref != null) {
@@ -92,22 +96,65 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Shared
         }
 
         initializeSummaries();
-        getPreferenceScreen().getSharedPreferences().registerOnSharedPreferenceChangeListener(this);
     }
 
     @Override
-    public void onCreateOptionsMenu(Menu menu, MenuInflater inflater) {
-        super.onCreateOptionsMenu(menu, inflater);
-        menu.findItem(R.id.menu_settings).setVisible(false);
-        menu.findItem(R.id.action_done).setVisible(false);
-        menu.findItem(R.id.action_refresh).setVisible(false);
-        menu.findItem(R.id.action_run).setVisible(false);
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+
+        // Register a lifecycle-aware MenuProvider tied to the fragment view so menu items reset automatically on exit.
+        MenuHost menuHost = requireActivity();
+        menuHost.addMenuProvider(new MenuProvider() {
+            @Override
+            public void onPrepareMenu(@NonNull Menu menu) {
+                MenuItem settings = menu.findItem(R.id.menu_settings);
+                MenuItem done = menu.findItem(R.id.action_done);
+                MenuItem refresh = menu.findItem(R.id.action_refresh);
+                MenuItem run = menu.findItem(R.id.action_run);
+
+                if (settings != null) settings.setVisible(false);
+                if (done != null) done.setVisible(false);
+                if (refresh != null) refresh.setVisible(false);
+                if (run != null) run.setVisible(false);
+            }
+
+            @Override
+            public void onCreateMenu(@NonNull Menu menu, @NonNull MenuInflater menuInflater) {
+                // Base menu is inflated by BackupActivity; toggle visibility in onPrepareMenu.
+            }
+
+            @Override
+            public boolean onMenuItemSelected(@NonNull MenuItem menuItem) {
+                return false;
+            }
+        }, getViewLifecycleOwner(), Lifecycle.State.RESUMED);
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        SharedPreferences sp = getPreferenceScreen().getSharedPreferences();
+        if (sp != null) {
+            sp.registerOnSharedPreferenceChangeListener(this);
+        }
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        SharedPreferences sp = getPreferenceScreen().getSharedPreferences();
+        if (sp != null) {
+            sp.unregisterOnSharedPreferenceChangeListener(this);
+        }
     }
 
     private void initializeSummaries() {
         String[] keys = {KEY_SERVER_ADDRESS, KEY_PROTOCOL, KEY_RSYNC_USERNAME, KEY_RSYNC_OPTIONS,
-                         KEY_PRIVATE_KEY, KEY_PORT, KEY_FREQUENCY};
+                KEY_PRIVATE_KEY, KEY_PORT, KEY_FREQUENCY};
         SharedPreferences sp = getPreferenceScreen().getSharedPreferences();
+        if (sp == null) {
+            return;
+        }
 
         for (String key : keys) {
             onSharedPreferenceChanged(sp, key);
