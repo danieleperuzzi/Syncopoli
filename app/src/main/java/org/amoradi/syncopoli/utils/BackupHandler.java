@@ -141,12 +141,12 @@ public class BackupHandler implements IBackupHandler {
 
         do {
             BackupItem x = new BackupItem();
-            x.name = c.getString(c.getColumnIndex(BackupSyncSchema.COLUMN_NAME));
-            x.source = c.getString(c.getColumnIndex(BackupSyncSchema.COLUMN_SOURCE));
-            x.destination = c.getString(c.getColumnIndex(BackupSyncSchema.COLUMN_DESTINATION));
-            x.rsync_options = c.getString(c.getColumnIndex(BackupSyncSchema.COLUMN_RSYNC_OPTIONS));
+            x.name = c.getString(c.getColumnIndexOrThrow(BackupSyncSchema.COLUMN_NAME));
+            x.source = c.getString(c.getColumnIndexOrThrow(BackupSyncSchema.COLUMN_SOURCE));
+            x.destination = c.getString(c.getColumnIndexOrThrow(BackupSyncSchema.COLUMN_DESTINATION));
+            x.rsync_options = c.getString(c.getColumnIndexOrThrow(BackupSyncSchema.COLUMN_RSYNC_OPTIONS));
 
-            String dir = c.getString(c.getColumnIndex(BackupSyncSchema.COLUMN_DIRECTION));
+            String dir = c.getString(c.getColumnIndexOrThrow(BackupSyncSchema.COLUMN_DIRECTION));
             if (dir.equals("INCOMING")) {
                 x.direction = BackupItem.Direction.INCOMING;
             } else {
@@ -154,7 +154,7 @@ public class BackupHandler implements IBackupHandler {
             }
 
             try {
-                x.lastUpdate = df.parse(c.getString(c.getColumnIndex(BackupSyncSchema.COLUMN_LAST_UPDATE)));
+                x.lastUpdate = df.parse(c.getString(c.getColumnIndexOrThrow(BackupSyncSchema.COLUMN_LAST_UPDATE)));
             } catch (ParseException e) {
                 x.lastUpdate = null;
             }
@@ -228,6 +228,7 @@ public class BackupHandler implements IBackupHandler {
           throw new RuntimeException(e);
         }
 
+        File tempKeyFile = null;
         try {
             String rsyncPath = new File(mContext.getFilesDir(), "rsync").getAbsolutePath();
             String sshPath = new File(mContext.getFilesDir(), "ssh").getAbsolutePath();
@@ -283,13 +284,19 @@ public class BackupHandler implements IBackupHandler {
             }
 
             if (protocol.equals("SSH")) {
-                if (private_key.equals("")) {
-                    logFile.write("ERROR: Private key is not specified while SSH protocol is in use.".getBytes());
+                try {
+                    tempKeyFile = CryptoUtils.getDecryptedPrivateKeyFile(mContext);
+                } catch (Exception e) {
+                    Log.e("BackupHandler", "Failed to decrypt private key", e);
+                }
+
+                if (tempKeyFile == null) {
+                    logFile.write("ERROR: Private key is not specified or invalid while SSH protocol is in use.".getBytes());
                     return -1;
                 }
 
                 args.add("-e");
-                args.add(sshPath + " -y -p " + port + " -i " + private_key);
+                args.add(sshPath + " -y -p " + port + " -i " + tempKeyFile.getAbsolutePath());
 
                 if (b.direction == BackupItem.Direction.OUTGOING) {
                     args.add(b.source);
@@ -361,6 +368,10 @@ public class BackupHandler implements IBackupHandler {
             return errno;
         } catch (IOException | InterruptedException e) {
             throw new RuntimeException(e);
+        } finally {
+            if (tempKeyFile != null) {
+                boolean deleted = tempKeyFile.delete();
+            }
         }
     }
 

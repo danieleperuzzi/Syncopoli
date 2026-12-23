@@ -54,13 +54,8 @@
             android:singleLine="true"
             android:title="@string/pref_title_options" />
 
-        <EditTextPreference
-            android:defaultValue=""
-            android:inputType="text"
+        <Preference
             android:key="pref_key_private_key"
-            android:maxLines="1"
-            android:selectAllOnFocus="false"
-            android:singleLine="true"
             android:title="@string/pref_title_private_key" />
 
         <EditTextPreference

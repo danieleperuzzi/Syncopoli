@@ -1,16 +1,18 @@
 package org.amoradi.syncopoli.fragments;
 
-import android.app.Fragment;
 import android.os.Bundle;
-import android.support.design.widget.FloatingActionButton;
-import android.support.v7.widget.LinearLayoutManager;
-import android.support.v7.widget.RecyclerView;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+
+import androidx.fragment.app.Fragment;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.google.android.material.floatingactionbutton.FloatingActionButton;
 
 import org.amoradi.syncopoli.adapters.BackupAdapter;
 import org.amoradi.syncopoli.models.BackupItem;
@@ -51,7 +53,7 @@ public class BackupListFragment extends Fragment {
                 @Override
                 public void onClick(View view) {
                     AddBackupItemFragment f = new AddBackupItemFragment();
-                    getFragmentManager().beginTransaction().replace(R.id.content_container, f).addToBackStack(null).commit();
+                    getParentFragmentManager().beginTransaction().replace(R.id.content_container, f).addToBackStack(null).commit();
                 }
             });
         }

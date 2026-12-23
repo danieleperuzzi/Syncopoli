@@ -2,22 +2,33 @@ package org.amoradi.syncopoli.activities;
 
 import android.accounts.Account;
 import android.accounts.AccountManager;
-import android.app.Fragment;
-import android.app.FragmentTransaction;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.preference.PreferenceManager;
-import android.support.annotation.LayoutRes;
-import android.support.design.widget.Snackbar;
-import android.support.v7.app.AppCompatActivity;
-import android.support.v7.widget.Toolbar;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.widget.Toast;
 
-import org.amoradi.syncopoli.async.DownloadBinaryTask;
+import androidx.annotation.LayoutRes;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.Toolbar;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentTransaction;
+import androidx.lifecycle.LifecycleOwner;
+import androidx.work.Constraints;
+import androidx.work.Data;
+import androidx.work.ExistingWorkPolicy;
+import androidx.work.NetworkType;
+import androidx.work.OneTimeWorkRequest;
+import androidx.work.WorkInfo;
+import androidx.work.WorkManager;
+
+import com.google.android.material.snackbar.Snackbar;
+
+import org.amoradi.syncopoli.async.DownloadBinaryWorker;
+import org.amoradi.syncopoli.fragments.SyncopoliFragmentFactory;
 import org.amoradi.syncopoli.utils.BackupHandler;
 import org.amoradi.syncopoli.models.BackupItem;
 import org.amoradi.syncopoli.interfaces.IBackupHandler;
@@ -42,6 +53,9 @@ public class BackupActivity extends AppCompatActivity implements IBackupHandler 
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // must be set before onCreate
+        getSupportFragmentManager().setFragmentFactory(new SyncopoliFragmentFactory(this));
+
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_backup);
 
@@ -59,9 +73,12 @@ public class BackupActivity extends AppCompatActivity implements IBackupHandler 
 
         mBackupHandler = new BackupHandler(this);
 
-        BackupListFragment f = new BackupListFragment();
-        f.setBackupHandler(this);
-        setCurrentFragment(f, false);
+        if (savedInstanceState == null) {
+            BackupListFragment f = (BackupListFragment) getSupportFragmentManager()
+                    .getFragmentFactory()
+                    .instantiate(getClassLoader(), BackupListFragment.class.getName());
+            setCurrentFragment(f, false);
+        }
     }
 
     @Override
@@ -148,7 +165,7 @@ public class BackupActivity extends AppCompatActivity implements IBackupHandler 
     public int editBackup(BackupItem item) {
         AddBackupItemFragment f = new AddBackupItemFragment();
         f.setBackupContent(item);
-        getFragmentManager().beginTransaction().replace(R.id.content_container, f).addToBackStack(null).commit();
+        getSupportFragmentManager().beginTransaction().replace(R.id.content_container, f).addToBackStack(null).commit();
         return 0;
     }
 
@@ -177,7 +194,7 @@ public class BackupActivity extends AppCompatActivity implements IBackupHandler 
 
 
     private void setCurrentFragment(Fragment f, boolean stack) {
-        FragmentTransaction transaction = getFragmentManager().beginTransaction().replace(R.id.content_container, f);
+        FragmentTransaction transaction = getSupportFragmentManager().beginTransaction().replace(R.id.content_container, f);
         if (stack) {
             transaction.addToBackStack(null);
         }
@@ -194,6 +211,39 @@ public class BackupActivity extends AppCompatActivity implements IBackupHandler 
         if (file.exists()) {
             return;
         }
-        new DownloadBinaryTask(this).execute(filename);
+
+        Constraints constraints = new Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build();
+
+        Data inputData = new Data.Builder()
+                .putString(DownloadBinaryWorker.KEY_FILENAME, filename)
+                .build();
+
+        OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(DownloadBinaryWorker.class)
+                .setConstraints(constraints)
+                .setInputData(inputData)
+                .build();
+
+        WorkManager workManager = WorkManager.getInstance(this);
+        workManager.enqueueUniqueWork(
+                "download_binary_" + filename,
+                ExistingWorkPolicy.REPLACE,
+                request
+        );
+
+        workManager.getWorkInfoByIdLiveData(request.getId())
+                .observe((LifecycleOwner) this, info -> {
+                    if (info == null) {
+                        return;
+                    }
+                    if (info.getState() == WorkInfo.State.SUCCEEDED) {
+                        String path = info.getOutputData().getString(DownloadBinaryWorker.KEY_FILE_PATH);
+                        Toast.makeText(this, "Ready: " + path, Toast.LENGTH_SHORT).show();
+                    } else if (info.getState() == WorkInfo.State.FAILED) {
+                        String err = info.getOutputData().getString(DownloadBinaryWorker.KEY_ERROR);
+                        Toast.makeText(this, "Download Error: " + err, Toast.LENGTH_LONG).show();
+                    }
+                });
     }
 }

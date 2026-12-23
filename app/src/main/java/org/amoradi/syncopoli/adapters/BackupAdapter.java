@@ -2,14 +2,15 @@ package org.amoradi.syncopoli.adapters;
 
 import android.content.Context;
 import android.content.DialogInterface;
-import android.support.v7.app.AlertDialog;
-import android.support.v7.widget.RecyclerView;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import androidx.appcompat.app.AlertDialog;
+import androidx.recyclerview.widget.RecyclerView;
 
 import org.amoradi.syncopoli.interfaces.IBackupHandler;
 import org.amoradi.syncopoli.interfaces.IBackupItemClickHandler;
